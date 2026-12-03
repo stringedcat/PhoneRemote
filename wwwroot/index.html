@@ -223,7 +223,7 @@
 <div id="gate">
   <h1>PhonePad</h1>
   <p>Enter the PIN shown in the<br>server window on your PC.</p>
-  <input id="pin" type="tel" inputmode="numeric" maxlength="6" autocomplete="off" placeholder="····">
+  <input id="pin" type="tel" inputmode="numeric" maxlength="6" autocomplete="off" placeholder="——————">
   <button id="gateGo">Connect</button>
   <div id="gateError"></div>
 </div>
@@ -360,11 +360,27 @@
   }
 
   async function boot() {
-    if (pin && (await tryPin(pin)) === "ok") {
-      gate.classList.add("hidden");
-      connect();
-      return;
+    if (pin) {
+      const result = await tryPin(pin);
+      if (result === "ok") {
+        gate.classList.add("hidden");
+        connect();
+        return;
+      }
+
+      // With no PIN configured the server mints a new one each start, so a
+      // stored PIN goes stale routinely rather than exceptionally. Forget it
+      // on rejection: otherwise every page load spends another rate-limit
+      // attempt on a value that can never work again, and five reloads lock
+      // the user out without a single mistyped digit.
+      if (result === "bad") {
+        localStorage.removeItem(PIN_KEY);
+        pin = "";
+      } else if (result === "throttled") {
+        gateError.textContent = "Too many attempts. Wait 30 seconds.";
+      }
     }
+
     gate.classList.remove("hidden");
     pinInput.focus();
   }
