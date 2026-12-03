@@ -9,4 +9,12 @@
     <RootNamespace>PhonePad</RootNamespace>
   </PropertyGroup>
 
+  <ItemGroup>
+    <!-- Holds the local PIN during development. Excluded from publish so a
+         release binary never carries a developer secret: .gitignore keeps it
+         out of the repo, but publish would otherwise copy it and embed it in
+         the single-file exe. -->
+    <Content Update="appsettings.Development.json" CopyToPublishDirectory="Never" />
+  </ItemGroup>
+
 </Project>
