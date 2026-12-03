@@ -196,10 +196,35 @@ netsh advfirewall firewall add rule name="PhonePad" dir=in action=allow protocol
 
 ## Security
 
-This is LAN-only by design and the PIN is the whole access model. Anything that
-can reach the port and knows the PIN has full mouse and keyboard control of the
-machine. Do not forward the port through a router, and do not run it on a
-network you do not trust.
+LAN-only by design. Anything that reaches the port and passes the gate has full
+mouse and keyboard control of the machine, so the gate matters.
+
+### Origin checking
+
+Browsers do not apply CORS to WebSocket connections the way they do to fetch.
+Any page a user visits can open a socket to a LAN address, and `onopen` versus
+`onerror` tells that page whether a guessed PIN was right. A short PIN with no
+other defence is a few thousand guesses a script finishes in seconds, and the
+prize is the keyboard.
+
+So every entry point rejects a request whose `Origin` is not this server. A
+request with no `Origin` at all is allowed, since non-browser clients send
+none and the threat here is specifically a web page. The page this server
+serves always matches, so the real phone is unaffected.
+
+### Rate limiting
+
+Five wrong PINs from one address trigger a 30 second lockout, during which even
+the correct PIN is refused. Failures older than five minutes are forgotten. PIN
+comparison is fixed-time.
+
+### What is still true
+
+- Traffic is plain HTTP, so anyone already on the network can read the PIN off
+  the wire. The origin check does not change that.
+- The PIN lives in the query string, so it reaches server logs.
+- Do not forward the port through a router, and do not run this on a network
+  you do not trust.
 
 ## Requirements
 

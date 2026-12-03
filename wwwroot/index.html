@@ -346,17 +346,21 @@
 
   // ---- PIN gate ----------------------------------------------------------
 
+  // Returns "ok", "bad", or "throttled" -- the server locks a client out after
+  // repeated wrong PINs, and that needs saying rather than looking like a
+  // mistyped PIN.
   async function tryPin(candidate) {
     try {
       const response = await fetch(`/auth?pin=${encodeURIComponent(candidate)}`);
-      return response.ok;
+      if (response.ok) return "ok";
+      return response.status === 429 ? "throttled" : "bad";
     } catch {
-      return false;
+      return "bad";
     }
   }
 
   async function boot() {
-    if (pin && await tryPin(pin)) {
+    if (pin && (await tryPin(pin)) === "ok") {
       gate.classList.add("hidden");
       connect();
       return;
@@ -368,13 +372,17 @@
   document.getElementById("gateGo").addEventListener("click", async () => {
     const candidate = pinInput.value.trim();
     gateError.textContent = "";
-    if (await tryPin(candidate)) {
+
+    const result = await tryPin(candidate);
+    if (result === "ok") {
       pin = candidate;
       localStorage.setItem(PIN_KEY, pin);
       gate.classList.add("hidden");
       connect();
     } else {
-      gateError.textContent = "Wrong PIN";
+      gateError.textContent = result === "throttled"
+        ? "Too many attempts. Wait 30 seconds."
+        : "Wrong PIN";
       pinInput.value = "";
       pinInput.focus();
     }

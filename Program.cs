@@ -16,7 +16,7 @@ var port = builder.Configuration.GetValue("PhonePad:Port", 5005);
 // appsettings.json (PhonePad:Pin) to keep it stable between restarts;
 // otherwise a fresh one is minted each run.
 var pin = builder.Configuration["PhonePad:Pin"]
-          ?? RandomNumberGenerator.GetInt32(1000, 10000).ToString();
+          ?? RandomNumberGenerator.GetInt32(100000, 1000000).ToString();
 
 builder.WebHost.UseUrls($"http://0.0.0.0:{port}");
 builder.Logging.SetMinimumLevel(LogLevel.Warning);
@@ -28,6 +28,8 @@ var app = builder.Build();
 
 var clients = app.Services.GetRequiredService<ClientRegistry>();
 var media = app.Services.GetRequiredService<MediaMonitor>();
+
+var guard = new AccessGuard(pin);
 
 var jsonOptions = new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
 
@@ -43,17 +45,19 @@ app.UseStaticFiles();
 
 // Lets the phone validate a PIN over plain HTTP before opening the socket, so a
 // wrong PIN can be reported as such instead of looking like a network failure.
-app.MapGet("/auth", (HttpContext context) =>
-    context.Request.Query["pin"] == pin
-        ? Results.Ok()
-        : Results.StatusCode(StatusCodes.Status403Forbidden));
+app.MapGet("/auth", (HttpContext context) => Respond(guard.Check(context)));
 
 // Diagnostic: every player SMTC can see, and which one is playing. Useful when
 // the panel shows a different app than expected.
 app.MapGet("/sessions", (HttpContext context) =>
-    context.Request.Query["pin"] == pin
+{
+    // One check only: calling the guard twice would count a single failed
+    // request as two attempts against the rate limiter.
+    var verdict = guard.Check(context);
+    return verdict == AccessGuard.Verdict.Allowed
         ? Results.Json(media.DescribeSessions())
-        : Results.StatusCode(StatusCodes.Status403Forbidden));
+        : Respond(verdict);
+});
 
 app.Map("/ws", async (HttpContext context) =>
 {
@@ -63,9 +67,18 @@ app.Map("/ws", async (HttpContext context) =>
         return;
     }
 
-    if (context.Request.Query["pin"] != pin)
+    var verdict = guard.Check(context);
+    if (verdict != AccessGuard.Verdict.Allowed)
     {
-        context.Response.StatusCode = StatusCodes.Status403Forbidden;
+        if (verdict == AccessGuard.Verdict.ForeignOrigin)
+        {
+            Console.WriteLine(
+                $"  ! rejected cross-origin handshake from {context.Request.Headers.Origin}");
+        }
+
+        context.Response.StatusCode = verdict == AccessGuard.Verdict.Throttled
+            ? StatusCodes.Status429TooManyRequests
+            : StatusCodes.Status403Forbidden;
         return;
     }
 
@@ -138,6 +151,14 @@ static async Task PumpAsync(WebSocket socket, MediaMonitor media, CancellationTo
         partial.Clear();
     }
 }
+
+/// <summary>Maps a guard verdict onto the status code the phone expects.</summary>
+static IResult Respond(AccessGuard.Verdict verdict) => verdict switch
+{
+    AccessGuard.Verdict.Allowed => Results.Ok(),
+    AccessGuard.Verdict.Throttled => Results.StatusCode(StatusCodes.Status429TooManyRequests),
+    _ => Results.StatusCode(StatusCodes.Status403Forbidden)
+};
 
 static void PrintBanner(int port, string pin)
 {
