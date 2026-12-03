@@ -5,6 +5,8 @@ using System.Net.WebSockets;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Reflection;
+using Microsoft.Extensions.FileProviders;
 using PhonePad;
 using PhonePad.Input;
 using PhonePad.Media;
@@ -74,8 +76,19 @@ media.Changed += async snapshot =>
     await clients.BroadcastAsync(JsonSerializer.Serialize(snapshot, jsonOptions));
 
 app.UseWebSockets(new WebSocketOptions { KeepAliveInterval = TimeSpan.FromSeconds(30) });
-app.UseDefaultFiles();
-app.UseStaticFiles();
+
+// The page is embedded in the assembly so a single-file exe is genuinely a
+// single file. On disk wwwroot still wins when it exists, which keeps editing
+// the page a save-and-reload during development rather than a rebuild.
+var embedded = new ManifestEmbeddedFileProvider(Assembly.GetExecutingAssembly(), "wwwroot");
+var webRoot = app.Environment.WebRootPath;
+
+IFileProvider pageFiles = !string.IsNullOrEmpty(webRoot) && Directory.Exists(webRoot)
+    ? new CompositeFileProvider(new PhysicalFileProvider(webRoot), embedded)
+    : embedded;
+
+app.UseDefaultFiles(new DefaultFilesOptions { FileProvider = pageFiles });
+app.UseStaticFiles(new StaticFileOptions { FileProvider = pageFiles });
 
 // Lets the phone validate a PIN over plain HTTP before opening the socket, so a
 // wrong PIN can be reported as such instead of looking like a network failure.

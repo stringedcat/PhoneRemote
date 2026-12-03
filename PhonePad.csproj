@@ -9,6 +9,16 @@
     <RootNamespace>PhonePad</RootNamespace>
   </PropertyGroup>
 
+  <PropertyGroup>
+    <!-- Without this the single-file exe serves nothing: static files are read
+         from disk, and there is no disk next to a one-file download. -->
+    <GenerateEmbeddedFilesManifest>true</GenerateEmbeddedFilesManifest>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="wwwroot\**\*" />
+  </ItemGroup>
+
   <ItemGroup>
     <!-- Holds the local PIN during development. Excluded from publish so a
          release binary never carries a developer secret: .gitignore keeps it
@@ -18,6 +28,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <PackageReference Include="Microsoft.Extensions.FileProviders.Embedded" Version="11.0.0" />
     <PackageReference Include="QRCoder" Version="1.9.0" />
   </ItemGroup>
 
