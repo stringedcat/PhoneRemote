@@ -2,7 +2,7 @@ using System.Collections.Concurrent;
 using System.Net.WebSockets;
 using System.Text;
 
-namespace PhonePad;
+namespace PhoneRemote;
 
 /// <summary>
 /// Tracks the connected phones so the server can push state down to them.

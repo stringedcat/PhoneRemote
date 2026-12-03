@@ -9,9 +9,9 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="apple-mobile-web-app-title" content="PhonePad">
+<meta name="apple-mobile-web-app-title" content="PhoneRemote">
 <meta name="theme-color" content="#0b0d10">
-<title>PhonePad</title>
+<title>PhoneRemote</title>
 <style>
   :root {
     --bg: #0b0d10;
@@ -221,7 +221,7 @@
 <body>
 
 <div id="gate">
-  <h1>PhonePad</h1>
+  <h1>PhoneRemote</h1>
   <p>Enter the PIN shown in the<br>server window on your PC.</p>
   <input id="pin" type="tel" inputmode="numeric" maxlength="6" autocomplete="off" placeholder="——————">
   <button id="gateGo">Connect</button>
@@ -291,7 +291,7 @@
 (() => {
   "use strict";
 
-  const PIN_KEY = "phonepad.pin";
+  const PIN_KEY = "phoneremote.pin";
   const pad = document.getElementById("pad");
   const dot = document.getElementById("dot");
   const status = document.getElementById("status");

@@ -1,8 +1,8 @@
 using System.Globalization;
 using System.Runtime.Versioning;
-using PhonePad.Media;
+using PhoneRemote.Media;
 
-namespace PhonePad.Input;
+namespace PhoneRemote.Input;
 
 /// <summary>
 /// Parses and executes one wire frame.

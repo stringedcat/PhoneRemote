@@ -1,7 +1,7 @@
 using System.Diagnostics;
 using System.Runtime.Versioning;
 
-namespace PhonePad;
+namespace PhoneRemote;
 
 /// <summary>
 /// Windows blocks the inbound port by default, and the resulting failure is
@@ -12,7 +12,7 @@ namespace PhonePad;
 [SupportedOSPlatform("windows")]
 internal static class FirewallCheck
 {
-    private const string RuleName = "PhonePad";
+    private const string RuleName = "PhoneRemote";
 
     /// <summary>
     /// True when a rule by our name exists, false when it does not, and null
@@ -81,10 +81,10 @@ internal static class FirewallCheck
     {
         if (RuleExists() != false) return;
 
-        output.WriteLine("  ! No firewall rule found for PhonePad.");
+        output.WriteLine("  ! No firewall rule found for PhoneRemote.");
         output.WriteLine("    If your phone cannot reach the page, run this once:");
         output.WriteLine();
-        output.WriteLine($"      PhonePad.exe --setup-firewall");
+        output.WriteLine($"      PhoneRemote.exe --setup-firewall");
         output.WriteLine();
         output.WriteLine("    or, as administrator:");
         output.WriteLine($"      netsh advfirewall firewall add rule name={RuleName} "

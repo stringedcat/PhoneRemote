@@ -1,7 +1,7 @@
 using System.Runtime.Versioning;
 using Windows.Media.Control;
 
-namespace PhonePad.Media;
+namespace PhoneRemote.Media;
 
 /// <summary>
 /// What the phone needs to render a now-playing panel. Position is a point-in-time

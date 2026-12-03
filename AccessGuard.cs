@@ -3,7 +3,7 @@ using System.Net;
 using System.Security.Cryptography;
 using System.Text;
 
-namespace PhonePad;
+namespace PhoneRemote;
 
 /// <summary>
 /// Gatekeeper for every entry point. Three jobs: verify the PIN, throttle

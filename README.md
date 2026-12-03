@@ -12,17 +12,17 @@ Built for driving a PC from across the room, or from bed.
 
 <!-- Drop a screen recording at docs/demo.gif: cursor moving, two-finger
      scroll, then the now-playing panel. Keep it under ~8 seconds. -->
-![PhonePad in use](docs/demo.gif)
+![PhoneRemote in use](docs/demo.gif)
 
 ## Quick start
 
-1. Download `PhonePad.exe` from [Releases](../../releases).
+1. Download `PhoneRemote.exe` from [Releases](../../releases).
 2. Run it. It prints a PIN and a QR code.
 3. Scan the QR with your phone camera, on the same network as the PC.
 4. Enter the PIN once. Add to Home Screen if you want it full-screen.
 
 Windows will block the port the first time. If the phone cannot reach the page,
-run `PhonePad.exe --setup-firewall` once and accept the prompt.
+run `PhoneRemote.exe --setup-firewall` once and accept the prompt.
 
 Nothing else is required: the executable is self-contained, so there is no
 runtime to install.
@@ -32,8 +32,8 @@ runtime to install.
 Needs the .NET 11 SDK.
 
 ```powershell
-git clone https://github.com/stringedcat/PhonePad
-cd PhonePad
+git clone https://github.com/stringedcat/PhoneRemote
+cd PhoneRemote
 dotnet run
 ```
 
@@ -203,7 +203,7 @@ Host-side prerequisites, in order of how often they are the problem:
 
 ### Prefer sleep over shutdown
 
-Waking from sleep resumes the logged-in session, so PhonePad is already running
+Waking from sleep resumes the logged-in session, so PhoneRemote is already running
 and the phone reconnects on its own. Waking from a full shutdown lands at the
 lock screen instead, and a per-user autostart entry does not run until someone
 logs in — leaving no server for the phone to reach, and no way to log in from
@@ -220,7 +220,7 @@ The console prints the PIN and the URLs to open on the phone. Both devices must
 be on the same network.
 
 The PIN stops anything else on the Wi-Fi from driving the cursor. It lives in
-`appsettings.json` under `PhonePad:Pin`; delete that key to have a fresh random
+`appsettings.json` under `PhoneRemote:Pin`; delete that key to have a fresh random
 PIN minted on every run. The phone remembers it in `localStorage`, so it is
 entered once.
 
@@ -229,7 +229,7 @@ entered once.
 Windows blocks the inbound port by default. Once, as administrator:
 
 ```powershell
-netsh advfirewall firewall add rule name="PhonePad" dir=in action=allow protocol=TCP localport=5005
+netsh advfirewall firewall add rule name="PhoneRemote" dir=in action=allow protocol=TCP localport=5005
 ```
 
 ## Security

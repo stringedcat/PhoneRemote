@@ -1,6 +1,6 @@
 using QRCoder;
 
-namespace PhonePad;
+namespace PhoneRemote;
 
 /// <summary>
 /// Renders a URL as a QR code in the terminal.

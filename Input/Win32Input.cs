@@ -1,7 +1,7 @@
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 
-namespace PhonePad.Input;
+namespace PhoneRemote.Input;
 
 /// <summary>
 /// Thin wrapper over the Win32 SendInput API. Injects synthetic mouse and

@@ -7,9 +7,9 @@ using System.Text;
 using System.Text.Json;
 using System.Reflection;
 using Microsoft.Extensions.FileProviders;
-using PhonePad;
-using PhonePad.Input;
-using PhonePad.Media;
+using PhoneRemote;
+using PhoneRemote.Input;
+using PhoneRemote.Media;
 
 // A one-shot maintenance flag, handled before any server setup: adding the
 // firewall rule needs elevation, so it cannot happen during a normal run.
@@ -37,7 +37,7 @@ if (args.Contains("--setup-firewall"))
     var requestedPort = new ConfigurationBuilder()
         .AddJsonFile("appsettings.json", optional: true)
         .Build()
-        .GetValue("PhonePad:Port", 5005);
+        .GetValue("PhoneRemote:Port", 5005);
 
     Console.WriteLine(FirewallCheck.TryAddRule(requestedPort)
         ? $"  Firewall rule added for port {requestedPort}."
@@ -47,11 +47,11 @@ if (args.Contains("--setup-firewall"))
 
 var builder = WebApplication.CreateBuilder(args);
 
-var port = builder.Configuration.GetValue("PhonePad:Port", 5005);
+var port = builder.Configuration.GetValue("PhoneRemote:Port", 5005);
 // A PIN stops anything else on the Wi-Fi from driving the cursor. Pin it in
-// appsettings.json (PhonePad:Pin) to keep it stable between restarts;
+// appsettings.json (PhoneRemote:Pin) to keep it stable between restarts;
 // otherwise a fresh one is minted each run.
-var pin = builder.Configuration["PhonePad:Pin"]
+var pin = builder.Configuration["PhoneRemote:Pin"]
           ?? RandomNumberGenerator.GetInt32(100000, 1000000).ToString();
 
 builder.WebHost.UseUrls($"http://0.0.0.0:{port}");
@@ -210,7 +210,7 @@ static IResult Respond(AccessGuard.Verdict verdict) => verdict switch
 static void PrintBanner(int port, string pin)
 {
     Console.WriteLine();
-    Console.WriteLine("  PhonePad -- your phone is the trackpad");
+    Console.WriteLine("  PhoneRemote -- your phone is the trackpad");
     Console.WriteLine("  ------------------------------------------");
     Console.WriteLine($"  PIN: {pin}");
     Console.WriteLine();

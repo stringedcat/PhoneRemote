@@ -6,7 +6,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <!-- Required for the INPUT* pointer passed to SendInput. -->
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
-    <RootNamespace>PhonePad</RootNamespace>
+    <RootNamespace>PhoneRemote</RootNamespace>
   </PropertyGroup>
 
   <PropertyGroup>

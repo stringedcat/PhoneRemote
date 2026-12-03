@@ -2,7 +2,7 @@ using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 
-namespace PhonePad.Input;
+namespace PhoneRemote.Input;
 
 /// <summary>
 /// Machine power state changes. These are irreversible from the phone side --
