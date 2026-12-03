@@ -1,4 +1,4 @@
-# PhonePad
+# PhoneRemote
 
 **Your phone is the trackpad. No app to install.**
 
