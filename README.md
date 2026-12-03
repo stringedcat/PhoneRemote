@@ -12,7 +12,6 @@ Built for driving a PC from across the room, or from bed.
 
 <!-- Drop a screen recording at docs/demo.gif: cursor moving, two-finger
      scroll, then the now-playing panel. Keep it under ~8 seconds. -->
-![PhoneRemote in use](docs/demo.gif)
 
 ## Quick start
 
