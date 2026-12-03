@@ -1,0 +1,8 @@
+bin/
+obj/
+.vs/
+*.user
+
+# Holds the local PIN. Keeping it untracked means a clone generates a random
+# one instead of shipping a known default to everybody.
+appsettings.Development.json

@@ -1,0 +1,710 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<!-- maximum-scale + user-scalable=no kill double-tap zoom, which would otherwise
+     eat the double-tap-to-drag gesture. viewport-fit=cover lets us paint under
+     the notch and home indicator. -->
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="PhonePad">
+<meta name="theme-color" content="#0b0d10">
+<title>PhonePad</title>
+<style>
+  :root {
+    --bg: #0b0d10;
+    --pad: #15191f;
+    --pad-active: #1d232b;
+    --key: #1a1f26;
+    --key-active: #2a323d;
+    --line: #262c35;
+    --text: #e6e9ee;
+    --muted: #7d8794;
+    --ok: #3ddc84;
+    --bad: #ff5f56;
+    /* Keep in sync with HOLD_MS in the script below. */
+    --hold: 900ms;
+  }
+
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+
+  html, body {
+    margin: 0;
+    height: 100%;
+    overflow: hidden;
+    overscroll-behavior: none;
+    background: var(--bg);
+    color: var(--text);
+    font: 15px/1.3 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-touch-callout: none;
+  }
+
+  #app {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    gap: 8px;
+    padding: calc(env(safe-area-inset-top) + 6px) 10px calc(env(safe-area-inset-bottom) + 8px);
+  }
+
+  header {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex: 0 0 auto;
+    color: var(--muted);
+    font-size: 12px;
+  }
+  #dot {
+    width: 8px; height: 8px;
+    border-radius: 50%;
+    background: var(--bad);
+    transition: background .2s;
+  }
+  #dot.up { background: var(--ok); }
+  header .spacer { flex: 1; }
+
+  /* The trackpad surface. touch-action:none is what stops Safari from
+     interpreting drags as page scrolling and stealing the pointer events. */
+  #pad {
+    flex: 1 1 auto;
+    min-height: 0;
+    border-radius: 16px;
+    background: var(--pad);
+    border: 1px solid var(--line);
+    touch-action: none;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: #39414d;
+    font-size: 13px;
+    letter-spacing: .3px;
+    transition: background .1s;
+  }
+  #pad.touched { background: var(--pad-active); }
+  #pad.dragging { border-color: var(--ok); }
+  #pad span { pointer-events: none; }
+
+  .row {
+    display: flex;
+    gap: 8px;
+    flex: 0 0 auto;
+  }
+
+  button {
+    flex: 1;
+    appearance: none;
+    border: 1px solid var(--line);
+    background: var(--key);
+    color: var(--text);
+    border-radius: 12px;
+    padding: 14px 6px;
+    font: inherit;
+    font-size: 14px;
+    touch-action: manipulation;
+  }
+  button:active, button.held { background: var(--key-active); }
+  .row.small button { padding: 10px 4px; font-size: 16px; color: var(--muted); }
+
+  /* Now-playing panel. Hidden entirely when no player holds an SMTC session,
+     rather than shown empty. */
+  #now {
+    flex: 0 0 auto;
+    border: 1px solid var(--line);
+    background: var(--pad);
+    border-radius: 14px;
+    padding: 10px 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+  }
+  #now.hidden { display: none; }
+  #nowTitle, #nowArtist {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  #nowTitle { font-size: 14px; font-weight: 600; }
+  #nowArtist { font-size: 12px; color: var(--muted); }
+  #now.paused #nowTitle, #now.paused #nowArtist { opacity: .5; }
+
+  #bar {
+    position: relative;
+    height: 22px;          /* a fat touch target around a thin visual bar */
+    display: flex;
+    align-items: center;
+    touch-action: none;
+  }
+  #bar.disabled { opacity: .35; }
+  #barTrack, #barFill {
+    position: absolute;
+    height: 4px;
+    border-radius: 2px;
+  }
+  #barTrack { left: 0; right: 0; background: #2b323c; }
+  #barFill { left: 0; width: 0; background: var(--ok); }
+  #times {
+    display: flex;
+    justify-content: space-between;
+    font-size: 11px;
+    color: var(--muted);
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* Power row: collapsed until the power toggle is tapped, and every action
+     needs a deliberate press-and-hold. A stray tap next to the trackpad must
+     never be able to shut the machine down. */
+  #powerRow { display: none; }
+  #powerRow.open { display: flex; }
+  #powerRow button {
+    position: relative;
+    overflow: hidden;
+    border-color: #3a2a2e;
+    font-size: 13px;
+    color: var(--text);
+  }
+  #powerRow button span { position: relative; z-index: 1; }
+  #powerRow .fill {
+    position: absolute;
+    left: 0; top: 0; bottom: 0;
+    width: 0;
+    background: #7a2f36;
+    z-index: 0;
+  }
+  #powerRow button.arming .fill {
+    width: 100%;
+    transition: width var(--hold) linear;
+  }
+  #powerRow button.fired { background: var(--bad); color: #140b0c; }
+
+  #hiddenInput {
+    position: absolute;
+    left: -9999px;
+    width: 1px; height: 1px;
+    opacity: 0;
+  }
+
+  /* PIN gate */
+  #gate {
+    position: fixed;
+    inset: 0;
+    background: var(--bg);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 14px;
+    z-index: 10;
+  }
+  #gate.hidden { display: none; }
+  #gate h1 { font-size: 17px; font-weight: 600; margin: 0; }
+  #gate p { color: var(--muted); font-size: 13px; margin: 0; text-align: center; }
+  #pin {
+    width: 160px;
+    padding: 12px;
+    text-align: center;
+    font-size: 24px;
+    letter-spacing: 6px;
+    border-radius: 12px;
+    border: 1px solid var(--line);
+    background: var(--key);
+    color: var(--text);
+  }
+  #gate button { flex: 0 0 auto; width: 160px; }
+  #gateError { color: var(--bad); font-size: 13px; min-height: 16px; }
+</style>
+</head>
+<body>
+
+<div id="gate">
+  <h1>PhonePad</h1>
+  <p>Enter the PIN shown in the<br>server window on your PC.</p>
+  <input id="pin" type="tel" inputmode="numeric" maxlength="6" autocomplete="off" placeholder="····">
+  <button id="gateGo">Connect</button>
+  <div id="gateError"></div>
+</div>
+
+<div id="app">
+  <header>
+    <div id="dot"></div>
+    <span id="status">connecting…</span>
+    <span class="spacer"></span>
+    <span>tap · 2-finger scroll · 2× hold = drag</span>
+  </header>
+
+  <div id="now" class="hidden">
+    <div>
+      <div id="nowTitle"></div>
+      <div id="nowArtist"></div>
+    </div>
+    <div id="bar">
+      <i id="barTrack"></i>
+      <i id="barFill"></i>
+    </div>
+    <div id="times">
+      <span id="timePos">0:00</span>
+      <span id="timeDur">0:00</span>
+    </div>
+  </div>
+
+  <div id="pad"><span>trackpad</span></div>
+
+  <div class="row">
+    <button id="btnLeft">Left click</button>
+    <button id="btnRight">Right click</button>
+    <button id="btnKeyboard">⌨︎</button>
+  </div>
+
+  <div class="row small">
+    <button data-key="177">⏮</button>
+    <button data-key="179">⏯</button>
+    <button data-key="176">⏭</button>
+    <button data-key="174">🔉</button>
+    <button data-key="175">🔊</button>
+    <button data-key="173">🔇</button>
+  </div>
+
+  <div class="row small">
+    <button data-key="27">esc</button>
+    <button data-key="37">←</button>
+    <button data-key="32">space</button>
+    <button data-key="39">→</button>
+    <button data-key="13">⏎</button>
+    <button id="btnPower">⏻</button>
+  </div>
+
+  <div class="row small" id="powerRow">
+    <button data-power="sleep"><i class="fill"></i><span>Sleep</span></button>
+    <button data-power="lock"><i class="fill"></i><span>Lock</span></button>
+    <button data-power="shutdown"><i class="fill"></i><span>Shut down</span></button>
+    <button data-power="restart"><i class="fill"></i><span>Restart</span></button>
+  </div>
+</div>
+
+<input id="hiddenInput" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false">
+
+<script>
+(() => {
+  "use strict";
+
+  const PIN_KEY = "phonepad.pin";
+  const pad = document.getElementById("pad");
+  const dot = document.getElementById("dot");
+  const status = document.getElementById("status");
+  const gate = document.getElementById("gate");
+  const gateError = document.getElementById("gateError");
+  const pinInput = document.getElementById("pin");
+  const hiddenInput = document.getElementById("hiddenInput");
+
+  let socket = null;
+  let pin = localStorage.getItem(PIN_KEY) || "";
+
+  // ---- transport ---------------------------------------------------------
+
+  function send(frame) {
+    if (socket && socket.readyState === WebSocket.OPEN) socket.send(frame);
+  }
+
+  function setStatus(text, up) {
+    status.textContent = text;
+    dot.classList.toggle("up", !!up);
+  }
+
+  let reconnectDelay = 500;
+
+  function connect() {
+    const proto = location.protocol === "https:" ? "wss" : "ws";
+    socket = new WebSocket(`${proto}://${location.host}/ws?pin=${encodeURIComponent(pin)}`);
+
+    socket.onopen = () => {
+      reconnectDelay = 500;
+      setStatus("connected", true);
+    };
+
+    socket.onclose = () => {
+      setStatus("reconnecting…", false);
+      // Back off up to 5s so a sleeping PC does not get hammered.
+      setTimeout(connect, reconnectDelay);
+      reconnectDelay = Math.min(reconnectDelay * 2, 5000);
+    };
+
+    socket.onerror = () => setStatus("offline", false);
+
+    // The only traffic that flows PC-to-phone. Everything else is upstream.
+    socket.onmessage = e => {
+      try {
+        applySnapshot(JSON.parse(e.data));
+      } catch {
+        // Not a snapshot we understand -- ignore rather than break the session.
+      }
+    };
+  }
+
+  // ---- PIN gate ----------------------------------------------------------
+
+  async function tryPin(candidate) {
+    try {
+      const response = await fetch(`/auth?pin=${encodeURIComponent(candidate)}`);
+      return response.ok;
+    } catch {
+      return false;
+    }
+  }
+
+  async function boot() {
+    if (pin && await tryPin(pin)) {
+      gate.classList.add("hidden");
+      connect();
+      return;
+    }
+    gate.classList.remove("hidden");
+    pinInput.focus();
+  }
+
+  document.getElementById("gateGo").addEventListener("click", async () => {
+    const candidate = pinInput.value.trim();
+    gateError.textContent = "";
+    if (await tryPin(candidate)) {
+      pin = candidate;
+      localStorage.setItem(PIN_KEY, pin);
+      gate.classList.add("hidden");
+      connect();
+    } else {
+      gateError.textContent = "Wrong PIN";
+      pinInput.value = "";
+      pinInput.focus();
+    }
+  });
+
+  pinInput.addEventListener("keydown", e => {
+    if (e.key === "Enter") document.getElementById("gateGo").click();
+  });
+
+  // ---- pointer tracking --------------------------------------------------
+
+  const SENSITIVITY = 1.7;      // base pixels of cursor per pixel of finger
+  const ACCEL = 0.055;          // extra gain per px/ms of finger speed
+  const ACCEL_CAP = 2.2;        // never multiply beyond this
+  const TAP_MS = 250;           // max duration still counted as a tap
+  const TAP_SLOP = 10;          // max travel (px) still counted as a tap
+  const SCROLL_DIVISOR = 55;    // finger px per wheel notch
+
+  const active = new Map();     // pointerId -> { x, y, t }
+  let pendingX = 0, pendingY = 0;      // sub-pixel cursor remainder
+  let scrollY = 0, scrollX = 0;        // sub-notch scroll remainder
+  let gestureStart = null;             // for tap detection
+  let travel = 0;
+  let dragging = false;                // left button held via double-tap
+  let lastTapEnd = 0;
+  let flushQueued = false;
+
+  function queueFlush() {
+    if (flushQueued) return;
+    flushQueued = true;
+    requestAnimationFrame(flush);
+  }
+
+  // Coalescing into one frame per animation tick is what keeps this smooth:
+  // a finger can generate 120 move events/sec on a ProMotion display, and
+  // sending each one separately just builds latency.
+  function flush() {
+    flushQueued = false;
+
+    const dx = Math.trunc(pendingX);
+    const dy = Math.trunc(pendingY);
+    if (dx || dy) {
+      pendingX -= dx;
+      pendingY -= dy;
+      send(`m|${dx}|${dy}`);
+    }
+
+    const notchesY = Math.trunc(scrollY);
+    if (notchesY) {
+      scrollY -= notchesY;
+      send(`s|${notchesY}`);
+    }
+
+    const notchesX = Math.trunc(scrollX);
+    if (notchesX) {
+      scrollX -= notchesX;
+      send(`h|${notchesX}`);
+    }
+  }
+
+  pad.addEventListener("pointerdown", e => {
+    pad.setPointerCapture(e.pointerId);
+    active.set(e.pointerId, { x: e.clientX, y: e.clientY, t: e.timeStamp });
+    pad.classList.add("touched");
+
+    if (active.size === 1) {
+      gestureStart = { x: e.clientX, y: e.clientY, t: e.timeStamp };
+      travel = 0;
+
+      // Second tap arriving quickly: hold the left button so this drag moves
+      // whatever was under the cursor -- the standard trackpad drag gesture.
+      if (e.timeStamp - lastTapEnd < 300) {
+        dragging = true;
+        pad.classList.add("dragging");
+        send("d|L");
+      }
+    }
+  });
+
+  pad.addEventListener("pointermove", e => {
+    const prev = active.get(e.pointerId);
+    if (!prev) return;
+
+    const dx = e.clientX - prev.x;
+    const dy = e.clientY - prev.y;
+    const dt = Math.max(e.timeStamp - prev.t, 1);
+    active.set(e.pointerId, { x: e.clientX, y: e.clientY, t: e.timeStamp });
+
+    travel += Math.hypot(dx, dy);
+
+    if (active.size >= 2) {
+      // Two fingers: scroll. Divided by pointer count so both fingers
+      // reporting the same motion do not double the scroll rate.
+      scrollY -= (dy / SCROLL_DIVISOR) / active.size;
+      scrollX += (dx / SCROLL_DIVISOR) / active.size;
+    } else {
+      const speed = Math.hypot(dx, dy) / dt;
+      const gain = SENSITIVITY * Math.min(1 + speed * ACCEL * 10, ACCEL_CAP);
+      pendingX += dx * gain;
+      pendingY += dy * gain;
+    }
+
+    queueFlush();
+  });
+
+  function endPointer(e) {
+    if (!active.has(e.pointerId)) return;
+    active.delete(e.pointerId);
+
+    if (active.size > 0) return;   // other fingers still down
+    pad.classList.remove("touched");
+
+    if (dragging) {
+      dragging = false;
+      pad.classList.remove("dragging");
+      send("u|L");
+      return;
+    }
+
+    const quick = gestureStart && (e.timeStamp - gestureStart.t) < TAP_MS;
+    if (quick && travel < TAP_SLOP) {
+      send("c|L");
+      lastTapEnd = e.timeStamp;
+    }
+    gestureStart = null;
+  }
+
+  pad.addEventListener("pointerup", endPointer);
+  pad.addEventListener("pointercancel", endPointer);
+
+  // ---- buttons -----------------------------------------------------------
+
+  document.getElementById("btnLeft").addEventListener("click", () => send("c|L"));
+  document.getElementById("btnRight").addEventListener("click", () => send("c|R"));
+
+  for (const button of document.querySelectorAll("[data-key]")) {
+    button.addEventListener("click", () => send(`k|${button.dataset.key}`));
+  }
+
+  // ---- now playing -------------------------------------------------------
+
+  const now = document.getElementById("now");
+  const nowTitle = document.getElementById("nowTitle");
+  const nowArtist = document.getElementById("nowArtist");
+  const bar = document.getElementById("bar");
+  const barFill = document.getElementById("barFill");
+  const timePos = document.getElementById("timePos");
+  const timeDur = document.getElementById("timeDur");
+
+  let snapshot = null;
+  let snapshotAt = 0;       // performance.now() when it arrived
+  let scrubbing = false;
+  let scrubSeconds = 0;
+
+  function formatTime(seconds) {
+    if (!isFinite(seconds) || seconds < 0) seconds = 0;
+    const total = Math.floor(seconds);
+    const minutes = Math.floor(total / 60);
+    return `${minutes}:${String(total % 60).padStart(2, "0")}`;
+  }
+
+  // The server pushes a position only when something changes, plus a slow
+  // resync. Between those, the bar advances from the local clock -- the same
+  // trick a music app uses so the progress bar is not a 5-second staircase.
+  function currentPosition() {
+    if (!snapshot) return 0;
+    if (scrubbing) return scrubSeconds;
+
+    const drift = snapshot.isPlaying ? (performance.now() - snapshotAt) / 1000 : 0;
+    const position = snapshot.position + drift;
+    return snapshot.duration > 0 ? Math.min(position, snapshot.duration) : position;
+  }
+
+  function applySnapshot(next) {
+    const hadSession = snapshot && snapshot.hasSession;
+    snapshot = next;
+    snapshotAt = performance.now();
+
+    if (!next.hasSession) {
+      now.classList.add("hidden");
+      return;
+    }
+
+    now.classList.remove("hidden");
+    now.classList.toggle("paused", !next.isPlaying);
+    bar.classList.toggle("disabled", !next.canSeek);
+
+    // Only rewrite text when it actually changed, so a resync does not
+    // restart the ellipsis/marquee on a long title.
+    // Naming the source app matters when several players are registered --
+    // otherwise it is not obvious why the panel shows a browser tab rather
+    // than the music that is also open.
+    const subtitle = [next.artist, next.source].filter(Boolean).join(" · ");
+
+    if (nowTitle.textContent !== next.title) nowTitle.textContent = next.title;
+    if (nowArtist.textContent !== subtitle) nowArtist.textContent = subtitle;
+
+    if (!hadSession) render();
+  }
+
+  function render() {
+    if (!snapshot || !snapshot.hasSession) return;
+
+    const position = currentPosition();
+    const duration = snapshot.duration;
+
+    barFill.style.width = duration > 0
+      ? `${Math.max(0, Math.min(100, (position / duration) * 100))}%`
+      : "0%";
+
+    timePos.textContent = formatTime(position);
+    timeDur.textContent = duration > 0 ? formatTime(duration) : "--:--";
+  }
+
+  // 4Hz is plenty for a progress bar, and far cheaper than driving this from
+  // requestAnimationFrame at the display refresh rate.
+  setInterval(render, 250);
+
+  // ---- scrubbing ---------------------------------------------------------
+
+  function seekSecondsFromEvent(e) {
+    const rect = bar.getBoundingClientRect();
+    const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+    return ratio * (snapshot?.duration ?? 0);
+  }
+
+  bar.addEventListener("pointerdown", e => {
+    if (!snapshot || !snapshot.canSeek || !(snapshot.duration > 0)) return;
+    bar.setPointerCapture(e.pointerId);
+    scrubbing = true;
+    scrubSeconds = seekSecondsFromEvent(e);
+    render();
+  });
+
+  bar.addEventListener("pointermove", e => {
+    if (!scrubbing) return;
+    scrubSeconds = seekSecondsFromEvent(e);
+    render();
+  });
+
+  function endScrub(e) {
+    if (!scrubbing) return;
+    scrubbing = false;
+    send(`p|${scrubSeconds.toFixed(2)}`);
+
+    // Assume the seek lands so the bar does not snap back while waiting for
+    // the server to confirm. The next push corrects us if it did not.
+    if (snapshot) {
+      snapshot = { ...snapshot, position: scrubSeconds };
+      snapshotAt = performance.now();
+    }
+    render();
+  }
+
+  bar.addEventListener("pointerup", endScrub);
+  bar.addEventListener("pointercancel", endScrub);
+
+  // ---- power -------------------------------------------------------------
+
+  const HOLD_MS = 900;   // keep in sync with --hold in the stylesheet
+  const powerRow = document.getElementById("powerRow");
+
+  document.getElementById("btnPower").addEventListener("click", () => {
+    powerRow.classList.toggle("open");
+  });
+
+  for (const button of document.querySelectorAll("[data-power]")) {
+    let timer = null;
+
+    const abort = () => {
+      clearTimeout(timer);
+      timer = null;
+      button.classList.remove("arming");
+    };
+
+    // Hold to fire. The red fill is the progress indicator, so lifting early
+    // visibly cancels -- no modal confirm dialog needed, which matters because
+    // a JS confirm() would block the whole page.
+    button.addEventListener("pointerdown", e => {
+      e.preventDefault();
+      button.classList.add("arming");
+      timer = setTimeout(() => {
+        button.classList.remove("arming");
+        button.classList.add("fired");
+        send(`x|${button.dataset.power}`);
+        setTimeout(() => {
+          button.classList.remove("fired");
+          powerRow.classList.remove("open");
+        }, 1200);
+      }, HOLD_MS);
+    });
+
+    for (const event of ["pointerup", "pointercancel", "pointerleave"]) {
+      button.addEventListener(event, abort);
+    }
+  }
+
+  // ---- keyboard ----------------------------------------------------------
+
+  document.getElementById("btnKeyboard").addEventListener("click", () => {
+    hiddenInput.focus();
+  });
+
+  // beforeinput carries the actual inserted text, which is the only reliable
+  // way to read the iOS software keyboard -- keydown reports "Unidentified"
+  // for most characters there. preventDefault keeps the field empty so the
+  // same events keep coming.
+  hiddenInput.addEventListener("beforeinput", e => {
+    e.preventDefault();
+    if (e.inputType === "insertText" && e.data) {
+      send(`t|${e.data}`);
+    } else if (e.inputType === "insertLineBreak" || e.inputType === "insertParagraph") {
+      send("k|13");
+    } else if (e.inputType.startsWith("delete")) {
+      send("k|8");
+    }
+  });
+
+  // Enter/Backspace on an empty field fire keydown but not always beforeinput.
+  hiddenInput.addEventListener("keydown", e => {
+    if (e.key === "Backspace") { e.preventDefault(); send("k|8"); }
+    else if (e.key === "Enter") { e.preventDefault(); send("k|13"); }
+  });
+
+  // Stop Safari pinch-zoom and double-tap-zoom from firing over the UI.
+  document.addEventListener("gesturestart", e => e.preventDefault());
+  document.addEventListener("dblclick", e => e.preventDefault());
+
+  boot();
+})();
+</script>
+</body>
+</html>

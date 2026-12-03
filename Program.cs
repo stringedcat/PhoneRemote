@@ -1,0 +1,167 @@
+using System.Net;
+using System.Net.NetworkInformation;
+using System.Net.Sockets;
+using System.Net.WebSockets;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using PhonePad;
+using PhonePad.Input;
+using PhonePad.Media;
+
+var builder = WebApplication.CreateBuilder(args);
+
+var port = builder.Configuration.GetValue("PhonePad:Port", 5005);
+// A PIN stops anything else on the Wi-Fi from driving the cursor. Pin it in
+// appsettings.json (PhonePad:Pin) to keep it stable between restarts;
+// otherwise a fresh one is minted each run.
+var pin = builder.Configuration["PhonePad:Pin"]
+          ?? RandomNumberGenerator.GetInt32(1000, 10000).ToString();
+
+builder.WebHost.UseUrls($"http://0.0.0.0:{port}");
+builder.Logging.SetMinimumLevel(LogLevel.Warning);
+
+builder.Services.AddSingleton<ClientRegistry>();
+builder.Services.AddSingleton<MediaMonitor>();
+
+var app = builder.Build();
+
+var clients = app.Services.GetRequiredService<ClientRegistry>();
+var media = app.Services.GetRequiredService<MediaMonitor>();
+
+var jsonOptions = new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
+
+// Snapshots are pushed as JSON rather than the terse pipe format used upstream.
+// These are infrequent and structured, so clarity beats the few bytes saved --
+// the opposite tradeoff from the per-frame cursor deltas.
+media.Changed += async snapshot =>
+    await clients.BroadcastAsync(JsonSerializer.Serialize(snapshot, jsonOptions));
+
+app.UseWebSockets(new WebSocketOptions { KeepAliveInterval = TimeSpan.FromSeconds(30) });
+app.UseDefaultFiles();
+app.UseStaticFiles();
+
+// Lets the phone validate a PIN over plain HTTP before opening the socket, so a
+// wrong PIN can be reported as such instead of looking like a network failure.
+app.MapGet("/auth", (HttpContext context) =>
+    context.Request.Query["pin"] == pin
+        ? Results.Ok()
+        : Results.StatusCode(StatusCodes.Status403Forbidden));
+
+// Diagnostic: every player SMTC can see, and which one is playing. Useful when
+// the panel shows a different app than expected.
+app.MapGet("/sessions", (HttpContext context) =>
+    context.Request.Query["pin"] == pin
+        ? Results.Json(media.DescribeSessions())
+        : Results.StatusCode(StatusCodes.Status403Forbidden));
+
+app.Map("/ws", async (HttpContext context) =>
+{
+    if (!context.WebSockets.IsWebSocketRequest)
+    {
+        context.Response.StatusCode = StatusCodes.Status400BadRequest;
+        return;
+    }
+
+    if (context.Request.Query["pin"] != pin)
+    {
+        context.Response.StatusCode = StatusCodes.Status403Forbidden;
+        return;
+    }
+
+    using var socket = await context.WebSockets.AcceptWebSocketAsync();
+    using var registration = clients.Add(socket);
+
+    var peer = context.Connection.RemoteIpAddress;
+    Console.WriteLine($"  + connected   {peer}");
+
+    // Push current state immediately so the phone is not blank until the next
+    // track change.
+    await media.PublishAsync();
+
+    try
+    {
+        await PumpAsync(socket, media, context.RequestAborted);
+    }
+    catch (OperationCanceledException)
+    {
+        // Shutdown or client vanished -- nothing to report.
+    }
+    catch (WebSocketException)
+    {
+        // Wi-Fi dropped mid-frame. The phone reconnects on its own.
+    }
+
+    Console.WriteLine($"  - disconnected {peer}");
+});
+
+try
+{
+    await media.StartAsync();
+}
+catch (Exception ex)
+{
+    // No media session support is survivable: the cursor and keyboard are the
+    // point, and the phone just shows an empty now-playing panel.
+    Console.WriteLine($"  ! media session unavailable: {ex.Message}");
+}
+
+PrintBanner(port, pin);
+app.Run();
+
+/// <summary>
+/// Reads frames off the socket and executes them until the client goes away.
+/// Frames are small enough to fit one buffer, but a fragmented message is
+/// reassembled rather than dropped.
+/// </summary>
+static async Task PumpAsync(WebSocket socket, MediaMonitor media, CancellationToken cancellationToken)
+{
+    var buffer = new byte[1024];
+    var partial = new StringBuilder();
+
+    while (socket.State == WebSocketState.Open)
+    {
+        var result = await socket.ReceiveAsync(buffer, cancellationToken);
+
+        if (result.MessageType == WebSocketMessageType.Close)
+        {
+            await socket.CloseAsync(WebSocketCloseStatus.NormalClosure, null, cancellationToken);
+            return;
+        }
+
+        partial.Append(Encoding.UTF8.GetString(buffer, 0, result.Count));
+        if (!result.EndOfMessage) continue;
+
+        // Releasing every held button on a malformed frame would be safer still,
+        // but the dispatcher simply ignores anything it cannot parse.
+        CommandDispatcher.Execute(partial.ToString(), media);
+        partial.Clear();
+    }
+}
+
+static void PrintBanner(int port, string pin)
+{
+    Console.WriteLine();
+    Console.WriteLine("  PhonePad -- your phone is the trackpad");
+    Console.WriteLine("  ------------------------------------------");
+    Console.WriteLine($"  PIN: {pin}");
+    Console.WriteLine();
+    Console.WriteLine("  Open on your phone (same Wi-Fi):");
+
+    foreach (var address in LocalAddresses())
+        Console.WriteLine($"    http://{address}:{port}");
+
+    Console.WriteLine();
+    Console.WriteLine("  Ctrl+C to stop.");
+    Console.WriteLine();
+}
+
+/// <summary>Every usable IPv4 address this machine answers on, loopback aside.</summary>
+static IEnumerable<IPAddress> LocalAddresses() =>
+    NetworkInterface.GetAllNetworkInterfaces()
+        .Where(nic => nic.OperationalStatus == OperationalStatus.Up
+                      && nic.NetworkInterfaceType != NetworkInterfaceType.Loopback)
+        .SelectMany(nic => nic.GetIPProperties().UnicastAddresses)
+        .Select(unicast => unicast.Address)
+        .Where(address => address.AddressFamily == AddressFamily.InterNetwork
+                          && !IPAddress.IsLoopback(address));
