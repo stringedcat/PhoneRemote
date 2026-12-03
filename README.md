@@ -1,12 +1,50 @@
 # PhonePad
 
-Turns a phone into a trackpad and keyboard for a Windows PC. The phone runs no
-app — it opens a web page served by the PC over the local network, so there is
-no App Store, no Xcode, and no Apple developer account involved. On iOS,
+**Your phone is the trackpad. No app to install.**
+
+Run one executable on a Windows PC, scan the QR code it prints, and your phone
+becomes a trackpad, keyboard, media remote and power switch. The phone installs
+nothing — it opens a web page the PC serves over your own network, so there is
+no App Store, no Xcode, and no Apple developer account in the way. On iOS,
 *Share → Add to Home Screen* makes it launch full-screen like a native app.
 
-Built for driving a PC from across the room (or from bed) when the monitor is
-still visible.
+Built for driving a PC from across the room, or from bed.
+
+<!-- Drop a screen recording at docs/demo.gif: cursor moving, two-finger
+     scroll, then the now-playing panel. Keep it under ~8 seconds. -->
+![PhonePad in use](docs/demo.gif)
+
+## Quick start
+
+1. Download `PhonePad.exe` from [Releases](../../releases).
+2. Run it. It prints a PIN and a QR code.
+3. Scan the QR with your phone camera, on the same network as the PC.
+4. Enter the PIN once. Add to Home Screen if you want it full-screen.
+
+Windows will block the port the first time. If the phone cannot reach the page,
+run `PhonePad.exe --setup-firewall` once and accept the prompt.
+
+Nothing else is required: the executable is self-contained, so there is no
+runtime to install.
+
+### Running from source
+
+Needs the .NET 11 SDK.
+
+```powershell
+git clone https://github.com/stringedcat/PhonePad
+cd PhonePad
+dotnet run
+```
+
+## What it does
+
+| | |
+| --- | --- |
+| **Trackpad** | Drag to move, tap to click, two fingers to scroll, double-tap-then-drag to drag |
+| **Keyboard** | Full text entry, including accented characters, regardless of the host layout |
+| **Media** | Play, pause, skip, volume — plus a seek bar that works in any player |
+| **Power** | Sleep, lock, shut down, restart, each behind a press-and-hold |
 
 ## How it works
 

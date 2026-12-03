@@ -9,6 +9,40 @@ using PhonePad;
 using PhonePad.Input;
 using PhonePad.Media;
 
+// A one-shot maintenance flag, handled before any server setup: adding the
+// firewall rule needs elevation, so it cannot happen during a normal run.
+// The QR code uses block drawing characters, which the Windows console
+// mangles unless the output encoding says UTF-8.
+try
+{
+    Console.OutputEncoding = System.Text.Encoding.UTF8;
+}
+catch
+{
+    // Some redirected or embedded consoles refuse. The QR degrades, nothing else.
+}
+
+// Diagnostic: prints the QR module grid so the encoding can be checked
+// without scanning a screenshot.
+if (args is ["--qr-matrix", var qrUrl])
+{
+    ConsoleQr.WriteMatrix(qrUrl, Console.Out);
+    return;
+}
+
+if (args.Contains("--setup-firewall"))
+{
+    var requestedPort = new ConfigurationBuilder()
+        .AddJsonFile("appsettings.json", optional: true)
+        .Build()
+        .GetValue("PhonePad:Port", 5005);
+
+    Console.WriteLine(FirewallCheck.TryAddRule(requestedPort)
+        ? $"  Firewall rule added for port {requestedPort}."
+        : "  Could not add the rule. Accept the prompt, or run as administrator.");
+    return;
+}
+
 var builder = WebApplication.CreateBuilder(args);
 
 var port = builder.Configuration.GetValue("PhonePad:Port", 5005);
@@ -168,11 +202,25 @@ static void PrintBanner(int port, string pin)
     Console.WriteLine($"  PIN: {pin}");
     Console.WriteLine();
     Console.WriteLine("  Open on your phone (same Wi-Fi):");
+    Console.WriteLine();
 
-    foreach (var address in LocalAddresses())
+    // Scanning beats typing an IP address on a phone keyboard, so the first
+    // address gets a QR code and any others are listed as a fallback.
+    var addresses = LocalAddresses().ToList();
+    foreach (var address in addresses)
         Console.WriteLine($"    http://{address}:{port}");
 
-    Console.WriteLine();
+    if (addresses.Count > 0)
+    {
+        Console.WriteLine();
+        Console.WriteLine("  Or point your camera at this:");
+        Console.WriteLine();
+        ConsoleQr.Write($"http://{addresses[0]}:{port}", Console.Out);
+        Console.WriteLine();
+    }
+
+    FirewallCheck.WarnIfMissing(port, Console.Out);
+
     Console.WriteLine("  Ctrl+C to stop.");
     Console.WriteLine();
 }
